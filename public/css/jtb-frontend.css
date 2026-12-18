@@ -356,6 +356,26 @@
 }
 .jtbfe-open-new-tab:hover { background: var(--c-primary); color: #fff; transform: translateY(-1px); }
 .jtbfe-open-new-tab:active { transform: translateY(0); }
+/* Card action icons sit in a row; the card itself stays clickable around them. */
+.jtbfe-booking-item__icons { display: flex; align-items: center; gap: 6px; }
+.jtbfe-card-clone {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border: 0;
+    cursor: pointer;
+    border-radius: 8px;
+    background: var(--c-primary-light, #eef2ff);
+    color: var(--c-primary);
+    transition: background .12s, color .12s, transform .12s;
+    z-index: 2;
+}
+.jtbfe-card-clone:hover { background: var(--c-primary); color: #fff; transform: translateY(-1px); }
+.jtbfe-card-clone:active { transform: translateY(0); }
 .jtbfe-booking-item__main { min-width: 0; }
 .jtbfe-booking-item__num {
     font-size: 11px; font-weight: 700;
@@ -951,7 +971,8 @@
     .jtbfe-toolbar { flex-direction: column; align-items: stretch; }
     .jtbfe-booking-item { grid-template-columns: 1fr; }
     .jtbfe-booking-item__right { align-items: center; flex-direction: row; flex-wrap: wrap; margin-top: 8px; }
-    .jtbfe-open-new-tab { order: 99; margin-left: auto; }
+    .jtbfe-open-new-tab { order: 99; }
+    .jtbfe-booking-item__icons { order: 99; margin-left: auto; }
     .jtbfe-modal__dialog { margin: 16px; }
     .jtbfe-fleet-grid { grid-template-columns: 1fr; }
     .jtbfe-report-stats { grid-template-columns: 1fr 1fr; }
