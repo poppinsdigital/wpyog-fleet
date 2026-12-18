@@ -269,6 +269,27 @@ class WPYOGFLEET_Admin {
                 }
             }
 
+            // Clone — duplicates the booking's customer, route, vehicle and
+            // amount into a brand-new "new" booking, then opens it for editing
+            // so staff can set the dates. The original is never touched.
+            if ( $action === 'clone' && current_user_can( 'wpyogfleet_manage' ) ) {
+                $src_id = absint( $_GET['id'] ?? 0 );
+                if ( $src_id && check_admin_referer( 'wpyogfleet_clone_booking_' . $src_id ) ) {
+                    $src    = WPYOGFLEET_DB::get_booking( $src_id );
+                    $new_id = $src ? WPYOGFLEET_DB::clone_booking( $src_id ) : 0;
+                    if ( $new_id ) {
+                        $new_b = WPYOGFLEET_DB::get_booking( $new_id );
+                        WPYOGFLEET_DB::log_activity( 'booking_cloned', 'booking', $new_id,
+                            $new_b->booking_number ?? 'Booking #' . $new_id,
+                            'Cloned from ' . ( $src->booking_number ?? '#' . $src_id ) );
+                        wp_safe_redirect( admin_url( 'admin.php?page=wpyogfleet-bookings&action=edit&id=' . $new_id . '&cloned=' . $src_id . '&_wpnonce=' . wp_create_nonce( 'wpyogfleet_notice' ) ) );
+                        exit;
+                    }
+                    wp_safe_redirect( admin_url( 'admin.php?page=wpyogfleet-bookings&clone_failed=1&_wpnonce=' . wp_create_nonce( 'wpyogfleet_notice' ) ) );
+                    exit;
+                }
+            }
+
             if ( $action === 'delete' && current_user_can( 'wpyogfleet_admin' ) ) {
                 $del_id = absint( $_GET['id'] ?? 0 );
                 if ( $del_id && check_admin_referer( 'wpyogfleet_delete_booking_' . $del_id ) ) {

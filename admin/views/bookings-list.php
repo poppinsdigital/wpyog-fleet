@@ -21,6 +21,11 @@ $filters = array(
     'customer_mobile' => sanitize_text_field( wp_unslash( $_GET['mobile'] ?? '' ) ),
     'date_from'       => sanitize_text_field( wp_unslash( $_GET['date_from'] ?? '' ) ),
     'date_to'         => sanitize_text_field( wp_unslash( $_GET['date_to'] ?? '' ) ),
+    // Scalar check first: ?billing_month[]=x would otherwise raise an
+    // "Array to string conversion" notice before the pattern test runs.
+    'billing_month'   => ( isset( $_GET['billing_month'] ) && is_scalar( $_GET['billing_month'] )
+                           && preg_match( '/^\d{4}-\d{2}$/', (string) $_GET['billing_month'] ) )
+                           ? sanitize_text_field( wp_unslash( $_GET['billing_month'] ) ) : '',
     'search'          => sanitize_text_field( wp_unslash( $_GET['s'] ?? '' ) ),
     'pending_only'    => isset( $_GET['pending'] ) ? 1 : 0,
     'orderby'         => $sort_by,
@@ -34,7 +39,8 @@ $total_count = WPYOGFLEET_DB::count_bookings_filtered( $filters );
 $total_pages = max( 1, ceil( $total_count / WPYOGFLEET_LIST_PER_PAGE ) );
 $vehicles    = WPYOGFLEET_DB::get_vehicles( array( 'status' => 'active' ) );
 $drivers     = WPYOGFLEET_DB::get_drivers( array( 'status' => 'active' ) );
-$is_filter   = array_filter( array( $filters['status'], $filters['vehicle_id'], $filters['driver_id'], $filters['customer_mobile'], $filters['date_from'], $filters['date_to'], $filters['search'], $filters['pending_only'] ) );
+$billing_months = WPYOGFLEET_DB::get_billing_months();
+$is_filter   = array_filter( array( $filters['status'], $filters['vehicle_id'], $filters['driver_id'], $filters['customer_mobile'], $filters['date_from'], $filters['date_to'], $filters['billing_month'], $filters['search'], $filters['pending_only'] ) );
 
 // Build base URL for pagination links (preserve all current filters except paged)
 $base_args = array_filter( array(
@@ -46,6 +52,7 @@ $base_args = array_filter( array(
     'mobile'     => $filters['customer_mobile'],
     'date_from'  => $filters['date_from'],
     'date_to'    => $filters['date_to'],
+    'billing_month' => $filters['billing_month'],
     'pending'    => $filters['pending_only'] ? '1' : '',
     'sort'       => $sort !== 'date_desc' ? $sort : '',
 ) );
@@ -89,6 +96,9 @@ $base_url = admin_url( 'admin.php?' . http_build_query( $base_args ) );
     <?php if ( $wpyogfleet_notice_ok && ! empty( $_GET['deleted'] ) ) : ?>
     <div class="jtb-notice jtb-notice-success">Booking deleted.</div>
     <?php endif; ?>
+    <?php if ( $wpyogfleet_notice_ok && ! empty( $_GET['clone_failed'] ) ) : ?>
+    <div class="jtb-notice jtb-notice-error">The booking could not be cloned.</div>
+    <?php endif; ?>
 
     <!-- Filters -->
     <div class="jtb-card jtb-filter-card" id="jtb-list-filters">
@@ -130,6 +140,16 @@ $base_url = admin_url( 'admin.php?' . http_build_query( $base_args ) );
                 </div>
                 <div class="jtb-filter-item">
                     <input type="date" name="date_to" value="<?php echo esc_attr($filters['date_to']); ?>" class="jtb-input" placeholder="To">
+                </div>
+                <div class="jtb-filter-item">
+                    <select name="billing_month" class="jtb-select" title="Billing Month">
+                        <option value="">All Billing Months</option>
+                        <?php foreach ( $billing_months as $bm ) : ?>
+                        <option value="<?php echo esc_attr( $bm ); ?>" <?php selected( $filters['billing_month'], $bm ); ?>>
+                            <?php echo esc_html( gmdate( 'F Y', strtotime( $bm . '-01' ) ) ); ?>
+                        </option>
+                        <?php endforeach; ?>
+                    </select>
                 </div>
                 <div class="jtb-filter-item jtb-filter-check">
                     <label>
@@ -246,6 +266,8 @@ $base_url = admin_url( 'admin.php?' . http_build_query( $base_args ) );
                     <td class="jtb-actions">
                         <a href="<?php echo esc_url( admin_url('admin.php?page=wpyogfleet-bookings&action=view&id=' . $b->id) ); ?>" class="jtb-btn jtb-btn-xs jtb-btn-secondary">View</a>
                         <a href="<?php echo esc_url( admin_url('admin.php?page=wpyogfleet-bookings&action=edit&id=' . $b->id) ); ?>" class="jtb-btn jtb-btn-xs jtb-btn-ghost">Edit</a>
+                        <a href="<?php echo esc_url( wp_nonce_url( admin_url('admin.php?page=wpyogfleet-bookings&action=clone&id=' . $b->id), 'wpyogfleet_clone_booking_' . $b->id ) ); ?>"
+                           class="jtb-btn jtb-btn-xs jtb-btn-ghost" title="Create a new booking with the same customer, route and amount">Clone</a>
                     </td>
                 </tr>
             <?php endforeach; ?>
@@ -315,9 +337,17 @@ document.getElementById('jtb-export-btn')?.addEventListener('click', function() 
     jQuery.post(WPYOGFLEET.ajax_url, {
         action: 'wpyogfleet_export_bookings',
         nonce:  WPYOGFLEET.nonce,
-        date_from: <?php echo wp_json_encode( $filters['date_from'] ); ?>,
-        date_to:   <?php echo wp_json_encode( $filters['date_to'] ); ?>,
-        status:    <?php echo wp_json_encode( $filters['status'] ); ?>,
+        // Every filter currently applied to the list, so the CSV is exactly
+        // what is on screen rather than a wider set.
+        date_from:     <?php echo wp_json_encode( $filters['date_from'] ); ?>,
+        date_to:       <?php echo wp_json_encode( $filters['date_to'] ); ?>,
+        status:        <?php echo wp_json_encode( $filters['status'] ); ?>,
+        billing_month: <?php echo wp_json_encode( $filters['billing_month'] ); ?>,
+        vehicle_id:    <?php echo wp_json_encode( (string) ( $filters['vehicle_id'] ?: '' ) ); ?>,
+        driver_id:     <?php echo wp_json_encode( (string) ( $filters['driver_id'] ?: '' ) ); ?>,
+        mobile:        <?php echo wp_json_encode( $filters['customer_mobile'] ); ?>,
+        s:             <?php echo wp_json_encode( $filters['search'] ); ?>,
+        pending:       <?php echo wp_json_encode( $filters['pending_only'] ? '1' : '' ); ?>,
     }, function(res) {
         if (res.success) {
             var link = document.createElement('a');

@@ -71,6 +71,10 @@ $balance = (float)$booking->balance_amount;
             <a href="<?php echo esc_url( admin_url('admin.php?page=wpyogfleet-bookings&action=edit&id='.$booking->id) ); ?>" class="jtb-btn jtb-btn-secondary">
                 <span class="dashicons dashicons-edit"></span> Edit
             </a>
+            <a href="<?php echo esc_url( wp_nonce_url( admin_url('admin.php?page=wpyogfleet-bookings&action=clone&id='.$booking->id), 'wpyogfleet_clone_booking_' . $booking->id ) ); ?>"
+               class="jtb-btn jtb-btn-secondary" title="Create a new booking with the same customer, route and amount">
+                <span class="dashicons dashicons-admin-page"></span> Clone
+            </a>
             <?php if ( current_user_can('wpyogfleet_admin') ) : ?>
             <button class="jtb-btn jtb-btn-danger" id="jtb-open-archive-modal">
                 Archive Booking
@@ -143,6 +147,17 @@ $balance = (float)$booking->balance_amount;
                         <div class="jtb-info-item">
                             <span class="jtb-info-label">End</span>
                             <span class="jtb-info-value"><?php echo esc_html( WPYOGFLEET_Admin::format_datetime($booking->end_date) ); ?></span>
+                        </div>
+                        <div class="jtb-info-item">
+                            <span class="jtb-info-label">Billing Month</span>
+                            <span class="jtb-info-value">
+                                <?php
+                                // Falls back to the trip start month for bookings saved
+                                // before the field existed — the same rule the reports use.
+                                $wpyogfleet_bm = $booking->billing_month ?: WPYOGFLEET_DB::billing_month_from_start( $booking->start_date );
+                                echo esc_html( $wpyogfleet_bm ? gmdate( 'F Y', strtotime( $wpyogfleet_bm . '-01' ) ) : '—' );
+                                ?>
+                            </span>
                         </div>
                         <?php if ( $booking->notes ) : ?>
                         <div class="jtb-info-item jtb-info-item--full">

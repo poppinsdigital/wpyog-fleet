@@ -20,6 +20,25 @@ $btype = $booking->booking_type ?? 'individual';
         </div>
     </div>
 
+    <?php
+    // Shown once right after a clone, so it is obvious this is a new draft and
+    // that the dates still need filling in.
+    // phpcs:disable WordPress.Security.NonceVerification.Recommended
+    $wpyogfleet_cloned_from = 0;
+    if ( ! empty( $_GET['cloned'] ) && isset( $_GET['_wpnonce'] )
+         && wp_verify_nonce( sanitize_text_field( wp_unslash( $_GET['_wpnonce'] ) ), 'wpyogfleet_notice' ) ) {
+        $wpyogfleet_cloned_from = absint( $_GET['cloned'] );
+    }
+    // phpcs:enable WordPress.Security.NonceVerification.Recommended
+    ?>
+    <?php if ( $wpyogfleet_cloned_from ) : ?>
+    <?php $wpyogfleet_src = WPYOGFLEET_DB::get_booking( $wpyogfleet_cloned_from ); ?>
+    <div class="jtb-notice jtb-notice-success" style="margin-bottom:16px">
+        Cloned from <strong><?php echo esc_html( $wpyogfleet_src->booking_number ?? ( '#' . $wpyogfleet_cloned_from ) ); ?></strong>.
+        Set the trip dates and check the amount, then save. Payments and expenses were not copied.
+    </div>
+    <?php endif; ?>
+
     <form method="POST" class="jtb-form">
         <?php wp_nonce_field( 'wpyogfleet_booking_save' ); ?>
         <?php if ( $is_edit ) : ?>
@@ -202,6 +221,52 @@ $btype = $booking->booking_type ?? 'individual';
                                 <input type="time" name="end_time" id="jtb-end-time" class="jtb-input"
                                     value="<?php echo esc_attr( $ed_time ); ?>">
                             </div>
+                        </div>
+                        <?php
+                        // Billing month — the month this trip is invoiced in. Defaults to the
+                        // trip start month (and follows it while staff haven't overridden it),
+                        // so a trip that runs across a month boundary, or is billed late, can
+                        // still be reported in the right month.
+                        $bm_stored  = $booking->billing_month ?? '';
+                        $bm_default = $sd_date ? substr( $sd_date, 0, 7 ) : '';
+                        $bm_value   = $bm_stored ?: $bm_default;
+                        $bm_year    = $bm_value ? (int) substr( $bm_value, 0, 4 ) : (int) current_time( 'Y' );
+                        $bm_month   = $bm_value ? (int) substr( $bm_value, 5, 2 ) : (int) current_time( 'n' );
+                        // Year list wide enough for late billing of an old trip and for
+                        // forward-dated bookings, and always includes the stored year.
+                        $bm_year_min = min( 2023, $bm_year );
+                        $bm_year_max = max( (int) current_time( 'Y' ) + 2, $bm_year );
+                        ?>
+                        <?php
+                        // 1 while the stored month still matches the trip start month, i.e.
+                        // nobody has overridden it. The JS below clears it the moment staff
+                        // pick a different month, and the server trusts the start date while
+                        // it is set — so the default survives even with JS disabled.
+                        $bm_is_auto = ( ! $bm_stored || $bm_stored === $bm_default ) ? 1 : 0;
+                        ?>
+                        <input type="hidden" name="billing_month_auto" id="jtb-billing-auto" value="<?php echo esc_attr( $bm_is_auto ); ?>">
+                        <div class="jtb-field-row">
+                            <div class="jtb-field">
+                                <label class="jtb-label">Billing Month</label>
+                                <div style="display:flex;gap:8px">
+                                    <select name="billing_month_num" id="jtb-billing-month" class="jtb-select">
+                                        <?php for ( $m = 1; $m <= 12; $m++ ) : ?>
+                                        <option value="<?php echo esc_attr( $m ); ?>" <?php selected( $bm_month, $m ); ?>>
+                                            <?php echo esc_html( gmdate( 'F', mktime( 0, 0, 0, $m, 1 ) ) ); ?>
+                                        </option>
+                                        <?php endfor; ?>
+                                    </select>
+                                    <select name="billing_year" id="jtb-billing-year" class="jtb-select" style="max-width:110px">
+                                        <?php for ( $y = $bm_year_max; $y >= $bm_year_min; $y-- ) : ?>
+                                        <option value="<?php echo esc_attr( $y ); ?>" <?php selected( $bm_year, $y ); ?>><?php echo esc_html( $y ); ?></option>
+                                        <?php endfor; ?>
+                                    </select>
+                                </div>
+                                <p class="jtb-field-hint" style="margin:6px 0 0;font-size:12px;color:#6b7280">
+                                    Used by the monthly reports. Follows the trip start month unless you change it.
+                                </p>
+                            </div>
+                            <div class="jtb-field"></div>
                         </div>
                     </div>
                 </div>
@@ -435,6 +500,57 @@ $btype = $booking->booking_type ?? 'individual';
             radio.closest('.jtb-status-pill').classList.add('is-active');
         });
     });
+
+    // ---- Billing month follows the trip start month ----
+    // It only follows while it still matches the month derived from the start
+    // date; the moment staff pick a different month by hand, their choice
+    // sticks and later start-date edits leave it alone.
+    (function() {
+        var startEl = document.getElementById('jtb-start-date');
+        var bmMonth = document.getElementById('jtb-billing-month');
+        var bmYear  = document.getElementById('jtb-billing-year');
+        var bmAuto  = document.getElementById('jtb-billing-auto');
+        if (!startEl || !bmMonth || !bmYear) return;
+
+        function derived(val) {
+            var m = /^(\d{4})-(\d{2})/.exec(val || '');
+            return m ? { y: m[1], m: String(parseInt(m[2], 10)) } : null;
+        }
+        function matches(d) {
+            return d && bmYear.value === d.y && bmMonth.value === d.m;
+        }
+        function apply(d) {
+            if (!d) return;
+            // Only set values the dropdowns actually offer.
+            if ([].some.call(bmYear.options, function(o){ return o.value === d.y; })) bmYear.value = d.y;
+            if ([].some.call(bmMonth.options, function(o){ return o.value === d.m; })) bmMonth.value = d.m;
+        }
+
+        // Tracks the start date the billing month was last synced from, so a
+        // change can be recognised as "still in sync" before it is applied.
+        var lastStart = startEl.value;
+        var manual    = !matches(derived(lastStart)) && !!lastStart;
+
+        function setAuto(isAuto) {
+            manual = !isAuto;
+            if (bmAuto) bmAuto.value = isAuto ? '1' : '0';
+        }
+        setAuto(!manual);
+
+        bmMonth.addEventListener('change', function(){ setAuto(false); });
+        bmYear.addEventListener('change', function(){ setAuto(false); });
+
+        startEl.addEventListener('change', function() {
+            var prev = derived(lastStart);
+            lastStart = startEl.value;
+            // Follow when staff never overrode it, or when the current value is
+            // exactly what the previous start date implied.
+            if (!manual || matches(prev)) {
+                apply(derived(startEl.value));
+                setAuto(true);
+            }
+        });
+    })();
 
     // ---- Date validation ----
     document.querySelector('form.jtb-form').addEventListener('submit', function(e) {

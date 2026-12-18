@@ -56,7 +56,7 @@ $stats = WPYOGFLEET_DB::get_dashboard_stats();
             <div class="jtb-stat-card__icon"><span class="dashicons dashicons-tickets-alt"></span></div>
             <div class="jtb-stat-card__body">
                 <div class="jtb-stat-card__value"><?php echo esc_html( $stats['month_bookings'] ); ?></div>
-                <div class="jtb-stat-card__label">Total Bookings</div>
+                <div class="jtb-stat-card__label">Total Bookings <span class="jtb-text-muted" style="font-size:11px">(by billing month)</span></div>
             </div>
         </div>
         <div class="jtb-stat-card jtb-stat-green">

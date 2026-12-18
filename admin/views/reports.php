@@ -60,7 +60,12 @@ if ( ! in_array( $cust_type, array( 'all', 'corporate', 'individual' ), true ) )
         <div class="jtb-card__body">
             <?php $data = WPYOGFLEET_DB::get_monthly_report($year, $month);
             $profit = (float)$data['received'] - (float)$data['expenses']; ?>
-            <h3 class="jtb-report-period"><?php echo esc_html( gmdate('F Y', mktime(0,0,0,$month,1,$year)) ); ?></h3>
+            <h3 class="jtb-report-period">
+                <?php echo esc_html( gmdate('F Y', mktime(0,0,0,$month,1,$year)) ); ?>
+                <span class="jtb-text-muted" style="font-size:12px;font-weight:400">
+                    · Bookings &amp; booking value by billing month; collections &amp; expenses by payment date
+                </span>
+            </h3>
             <div class="jtb-stats-grid jtb-stats-grid--4">
                 <div class="jtb-stat-card jtb-stat-blue">
                     <div class="jtb-stat-card__body">
@@ -148,12 +153,12 @@ if ( ! in_array( $cust_type, array( 'all', 'corporate', 'individual' ), true ) )
     <div class="jtb-card">
         <div class="jtb-card__header">
             <h2 class="jtb-card__title">Bookings this Month</h2>
+            <span class="jtb-text-muted" style="font-size:12px">By billing month</span>
         </div>
         <div class="jtb-card__body jtb-card__body--flush">
             <?php
-            $m_s = sprintf('%04d-%02d-01', $year, $month);
-            $m_e = gmdate('Y-m-t', strtotime($m_s));
-            $bookings = WPYOGFLEET_DB::get_bookings(array('date_from'=>$m_s,'date_to'=>$m_e,'limit'=>500));
+            // Billing month, to match the summary cards above (v3.8.0).
+            $bookings = WPYOGFLEET_DB::get_bookings(array('billing_month'=>sprintf('%04d-%02d', $year, $month),'limit'=>500));
             if ($bookings) :
             ?>
             <table class="jtb-table">

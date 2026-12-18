@@ -87,6 +87,7 @@ class WPYOGFLEET_Activator {
             trip_type        ENUM('one-way','round-trip','local','outstation','yatra','other') NOT NULL DEFAULT 'one-way',
             start_date       DATETIME,
             end_date         DATETIME,
+            billing_month    VARCHAR(7) DEFAULT NULL,
             vehicle_id       BIGINT(20) UNSIGNED DEFAULT NULL,
             driver_id        BIGINT(20) UNSIGNED DEFAULT NULL,
             is_outsourced             TINYINT(1) NOT NULL DEFAULT 0,
@@ -115,7 +116,8 @@ class WPYOGFLEET_Activator {
             deleted_at       DATETIME DEFAULT NULL,
             PRIMARY KEY (id),
             UNIQUE KEY booking_number (booking_number),
-            KEY is_deleted (is_deleted)
+            KEY is_deleted (is_deleted),
+            KEY billing_month (billing_month)
         ) $charset;";
 
         // Payments
@@ -231,6 +233,11 @@ class WPYOGFLEET_Activator {
             'gst_amount'     => "ALTER TABLE {$table} ADD COLUMN gst_amount DECIMAL(12,2) NOT NULL DEFAULT 0.00 AFTER gst_rate",
             // v3.6.0 date the advance was actually received (was always "today").
             'advance_date'   => "ALTER TABLE {$table} ADD COLUMN advance_date DATE DEFAULT NULL AFTER advance_received_by",
+            // v3.8.0 the month a trip is billed in, as 'YYYY-MM'. Defaults to the
+            // trip start month but can be overridden per booking, so a trip that
+            // runs at a month boundary (or is invoiced late) can be reported in
+            // the month it is actually billed.
+            'billing_month'  => "ALTER TABLE {$table} ADD COLUMN billing_month VARCHAR(7) DEFAULT NULL AFTER end_date",
         );
 
         foreach ( $additions as $col => $sql ) {
@@ -304,6 +311,31 @@ class WPYOGFLEET_Activator {
                  SET b.advance_date = COALESCE(p.adv_date, DATE(b.created_at))
                  WHERE b.advance_amount > 0 AND b.advance_date IS NULL"
             );
+        }
+
+        // v3.8.0 — billing_month. Existing bookings are billed in the month
+        // their trip starts, which is also the default for new bookings, so
+        // backfilling from start_date leaves every report reading exactly as
+        // it did before anyone overrides a month by hand. Only NULL values are
+        // touched, so this is idempotent and never undoes a manual override.
+        if ( in_array( 'billing_month', (array) $cols_now, true ) ) {
+            $wpdb->query( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter
+                "UPDATE {$table}
+                 SET billing_month = DATE_FORMAT(start_date, '%Y-%m')
+                 WHERE billing_month IS NULL
+                   AND start_date IS NOT NULL
+                   AND start_date <> '0000-00-00 00:00:00'"
+            );
+
+            // Index for the Billing Month filter / reports. dbDelta adds it on
+            // fresh installs; existing tables need it added explicitly.
+            $has_index = $wpdb->get_var( $wpdb->prepare( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+                "SHOW INDEX FROM {$table} WHERE Key_name = %s",
+                'billing_month'
+            ) );
+            if ( ! $has_index ) {
+                $wpdb->query( "ALTER TABLE {$table} ADD KEY billing_month (billing_month)" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.DirectDatabaseQuery.SchemaChange
+            }
         }
     }
 

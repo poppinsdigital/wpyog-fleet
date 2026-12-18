@@ -726,6 +726,10 @@
                     var eTime = b.end_date.substring(11, 16);
                     if (eTime && eTime !== '00:00') $('#bf-end-time').val(eTime);
                 }
+                // Billing month — stored value, else the trip start month.
+                setBillingMonth(b.billing_month || (b.start_date ? b.start_date.substring(0, 7) : ''));
+                billingMonthManual = !!b.billing_month && !!b.start_date
+                    && b.billing_month !== b.start_date.substring(0, 7);
                 resetChips($('#bf-trip-type-group'), b.trip_type);
                 resetChips($('#bf-status-group'), b.status);
                 $('#bf-vehicle').val(b.vehicle_id);
@@ -745,6 +749,48 @@
             $('#jtbfe-form-heading').text('New Booking');
         }
     }
+
+    /* ---- Billing month -------------------------------------------------- */
+    /* Follows the trip start month until staff pick a different month, then
+       their choice sticks. Mirrors the admin booking form. */
+    var billingMonthManual = false;
+
+    function setBillingMonth(ym) {
+        var m = /^(\d{4})-(\d{2})/.exec(ym || '');
+        if (!m) return;
+        var y = m[1], mo = String(parseInt(m[2], 10));
+        if ($('#bf-billing-year option[value="' + y + '"]').length) $('#bf-billing-year').val(y);
+        if ($('#bf-billing-month option[value="' + mo + '"]').length) $('#bf-billing-month').val(mo);
+    }
+
+    function billingMonthMatches(ym) {
+        var m = /^(\d{4})-(\d{2})/.exec(ym || '');
+        if (!m) return false;
+        return $('#bf-billing-year').val() === m[1]
+            && $('#bf-billing-month').val() === String(parseInt(m[2], 10));
+    }
+
+    function billingMonthValue() {
+        var y = $('#bf-billing-year').val();
+        var m = $('#bf-billing-month').val();
+        return (y && m) ? y + '-' + (m.length < 2 ? '0' + m : m) : '';
+    }
+
+    $(document).on('change', '#bf-billing-month, #bf-billing-year', function () {
+        billingMonthManual = true;
+    });
+
+    $(document).on('change', '#bf-start-date', function () {
+        var ym = ($(this).val() || '').substring(0, 7);
+        if (!ym) return;
+        // The month the field held before this change still matching means it
+        // was never overridden, so it keeps following the start date.
+        if (!billingMonthManual || billingMonthMatches($(this).data('prevMonth') || '')) {
+            setBillingMonth(ym);
+            billingMonthManual = false;
+        }
+        $(this).data('prevMonth', ym);
+    });
 
     function switchBookingTypeUI(type) {
         var isCorp = type === 'corporate';
@@ -875,6 +921,8 @@
             advance_payment_mode: $('#bf-advance-mode').val() || 'cash',
             advance_received_by:  $('#bf-advance-received').val(),
             advance_date:         $('#bf-advance-date').val() || '',
+            billing_month:        billingMonthValue(),
+            billing_month_auto:   billingMonthManual ? 0 : 1,
             notes:               $('#bf-notes').val(),
         };
 
@@ -940,6 +988,7 @@
             }).join('')
             + '</select>'
             + '<button class="jtbfe-btn jtbfe-btn-sm jtbfe-btn-ghost" onclick="navigate_to_edit(' + b.id + ')">Edit</button>'
+            + '<button class="jtbfe-btn jtbfe-btn-sm jtbfe-btn-ghost" onclick="clone_booking(' + b.id + ')" title="Create a new booking with the same customer, route and amount">Clone</button>'
             + '</div></div>'
             + '<div class="jtbfe-card__body"><div class="jtbfe-info-rows">'
             + '<div class="jtbfe-info-row jtbfe-review-badge-row" id="jtbfe-review-badge-row" data-booking="' + b.id + '" style="display:' + (['completed', 'closed'].indexOf(b.status) !== -1 ? '' : 'none') + '">'
@@ -959,6 +1008,8 @@
             + row('From → To', esc(b.pickup_location || '—') + ' → ' + esc(b.drop_location || '—'))
             + row('Start', b.start_date ? fmtDatetime(b.start_date) : '—')
             + row('End', b.end_date ? fmtDatetime(b.end_date) : '—')
+            + row('Billing Month', b.billing_month ? fmtBillingMonth(b.billing_month)
+                : (b.start_date ? fmtBillingMonth(b.start_date.substring(0, 7)) : '—'))
             + (parseInt(b.is_outsourced, 10)
                 ? row('Vehicle', esc(b.outsourced_vehicle_number || '—') + ' <span class="jtbfe-badge jtbfe-badge--ongoing" style="margin-left:4px">Outsourced</span>')
                   + row('Driver', esc(b.outsourced_driver_name || '—') + (b.outsourced_driver_mobile ? ' · ' + esc(b.outsourced_driver_mobile) : ''))
@@ -1519,6 +1570,20 @@
         navigate('new-booking', { editId: id });
     };
 
+    // Clone — creates the copy server-side, then opens it for editing so the
+    // dates (deliberately not copied) can be set.
+    window.clone_booking = function (id) {
+        if (!window.confirm('Create a new booking with the same customer, route and amount?\n\nDates, advance and payments are not copied.')) return;
+        post('wpyogfleet_fe_clone_booking', { id: id }, function (res) {
+            if (res.success) {
+                toast('Cloned as ' + (res.data.booking_number || 'a new booking') + '. Set the trip dates.');
+                navigate('new-booking', { editId: res.data.id });
+            } else {
+                toast((res.data && res.data.message) || 'Could not clone this booking.', 'error');
+            }
+        });
+    };
+
     /* -------------------------------------------------------- */
     /* PAYMENTS                                                  */
     /* -------------------------------------------------------- */
@@ -1779,6 +1844,17 @@
         if (!d) return '—';
         var dt = new Date(d);
         return dt.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+    }
+
+    /* 'YYYY-MM' → 'June 2026'. Parsed by hand so no timezone shift can move it
+       into the previous month. */
+    function fmtBillingMonth(ym) {
+        var m = /^(\d{4})-(\d{2})$/.exec(ym || '');
+        if (!m) return '—';
+        var names = ['January','February','March','April','May','June',
+                     'July','August','September','October','November','December'];
+        var idx = parseInt(m[2], 10) - 1;
+        return (names[idx] || '') + ' ' + m[1];
     }
 
     function fmtDatetime(d) {

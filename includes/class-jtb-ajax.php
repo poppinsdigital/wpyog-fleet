@@ -366,17 +366,27 @@ class WPYOGFLEET_Ajax {
 
     public function handle_export_bookings() {
         $this->verify();
+        // Mirrors the filters on the bookings list so the CSV is exactly the set
+        // shown on screen. Every key is optional: a request that sends only the
+        // original three (an older page still in a browser tab) behaves as before.
+        $billing_month = sanitize_text_field( wp_unslash( $_POST['billing_month'] ?? '' ) );
         $args = array(
-            'date_from' => sanitize_text_field( wp_unslash( $_POST['date_from'] ?? '' ) ),
-            'date_to'   => sanitize_text_field( wp_unslash( $_POST['date_to'] ?? '' ) ),
-            'status'    => sanitize_text_field( wp_unslash( $_POST['status'] ?? '' ) ),
-            'limit'     => 5000,
+            'date_from'       => sanitize_text_field( wp_unslash( $_POST['date_from'] ?? '' ) ),
+            'date_to'         => sanitize_text_field( wp_unslash( $_POST['date_to'] ?? '' ) ),
+            'status'          => sanitize_text_field( wp_unslash( $_POST['status'] ?? '' ) ),
+            'billing_month'   => preg_match( '/^\d{4}-\d{2}$/', $billing_month ) ? $billing_month : '',
+            'vehicle_id'      => absint( $_POST['vehicle_id'] ?? 0 ),
+            'driver_id'       => absint( $_POST['driver_id'] ?? 0 ),
+            'customer_mobile' => sanitize_text_field( wp_unslash( $_POST['mobile'] ?? '' ) ),
+            'search'          => sanitize_text_field( wp_unslash( $_POST['s'] ?? '' ) ),
+            'pending_only'    => ! empty( $_POST['pending'] ) ? 1 : 0,
+            'limit'           => 5000,
         );
         $bookings = WPYOGFLEET_DB::get_bookings( $args );
 
         ob_start();
         $out = fopen( 'php://output', 'w' );
-        fputcsv( $out, array( 'Booking #', 'Customer', 'Customer Type', 'Mobile', 'Pickup', 'Drop', 'Trip Type', 'Start Date', 'End Date', 'Vehicle', 'Vehicle Number', 'Vehicle Source', 'Driver', 'Amount (excl. GST)', 'GST', 'Amount (incl. GST)', 'Advance', 'Total Received', 'Balance', 'Expenses', 'Status' ) );
+        fputcsv( $out, array( 'Booking #', 'Customer', 'Customer Type', 'Mobile', 'Pickup', 'Drop', 'Trip Type', 'Start Date', 'End Date', 'Billing Month', 'Vehicle', 'Vehicle Number', 'Vehicle Source', 'Driver', 'Amount (excl. GST)', 'GST', 'Amount (incl. GST)', 'Advance', 'Total Received', 'Balance', 'Expenses', 'Status' ) );
         foreach ( $bookings as $b ) {
             $is_out       = ! empty( $b->is_outsourced );
             $vehicle_name = $is_out ? ( $b->outsourced_vehicle_number ?: '' ) : ( $b->vehicle_name ?? '' );
@@ -394,6 +404,7 @@ class WPYOGFLEET_Ajax {
                 WPYOGFLEET_Admin::trip_type_label( $b->trip_type ),
                 $b->start_date,
                 $b->end_date,
+                $b->billing_month ?: WPYOGFLEET_DB::billing_month_from_start( $b->start_date ),
                 $vehicle_name,
                 $vehicle_no,
                 $is_out ? 'Outsourced' : 'Own',
@@ -411,7 +422,13 @@ class WPYOGFLEET_Ajax {
         fclose( $out ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
         $csv = ob_get_clean();
 
-        wp_send_json_success( array( 'csv' => base64_encode( $csv ), 'filename' => 'bookings-' . gmdate('Y-m-d') . '.csv' ) );
+        // Name the file after the billing month when one is filtered on — these
+        // exports are usually one file per month for invoicing.
+        $filename = $args['billing_month']
+            ? 'bookings-' . $args['billing_month'] . '.csv'
+            : 'bookings-' . gmdate( 'Y-m-d' ) . '.csv';
+
+        wp_send_json_success( array( 'csv' => base64_encode( $csv ), 'filename' => $filename ) );
     }
 
     public function handle_export_pending() {

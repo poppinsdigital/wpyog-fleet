@@ -340,6 +340,13 @@ class WPYOGFLEET_DB {
             $where   .= ' AND DATE(b.start_date) <= %s';
             $params[] = $args['date_to'];
         }
+        // Billing month ('YYYY-MM'). COALESCE keeps rows saved before v3.8.0
+        // that have no stored month matching on their trip start month, so the
+        // filter never hides a booking just because it predates the column.
+        if ( ! empty( $args['billing_month'] ) ) {
+            $where   .= " AND COALESCE(NULLIF(b.billing_month, ''), DATE_FORMAT(b.start_date, '%%Y-%%m')) = %s";
+            $params[] = $args['billing_month'];
+        }
         if ( ! empty( $args['search'] ) ) {
             $s        = '%' . $wpdb->esc_like( $args['search'] ) . '%';
             $where   .= ' AND (b.customer_name LIKE %s OR b.customer_mobile LIKE %s OR b.booking_number LIKE %s OR c.company_name LIKE %s)';
@@ -433,6 +440,13 @@ class WPYOGFLEET_DB {
             $where   .= ' AND DATE(b.start_date) <= %s';
             $params[] = $args['date_to'];
         }
+        // Billing month ('YYYY-MM'). COALESCE keeps rows saved before v3.8.0
+        // that have no stored month matching on their trip start month, so the
+        // filter never hides a booking just because it predates the column.
+        if ( ! empty( $args['billing_month'] ) ) {
+            $where   .= " AND COALESCE(NULLIF(b.billing_month, ''), DATE_FORMAT(b.start_date, '%%Y-%%m')) = %s";
+            $params[] = $args['billing_month'];
+        }
         if ( ! empty( $args['search'] ) ) {
             $s        = '%' . $wpdb->esc_like( $args['search'] ) . '%';
             $where   .= ' AND (b.customer_name LIKE %s OR b.customer_mobile LIKE %s OR b.booking_number LIKE %s OR c.company_name LIKE %s)';
@@ -515,6 +529,10 @@ class WPYOGFLEET_DB {
         if ( $row['advance_amount'] > 0 && empty( $row['advance_date'] ) ) {
             $row['advance_date'] = current_time( 'Y-m-d' );
         }
+        // No billing month sent → the month the trip starts in.
+        if ( empty( $row['billing_month'] ) ) {
+            $row['billing_month'] = self::billing_month_from_start( $row['start_date'] ?? '' );
+        }
         $wpdb->insert( $wpdb->prefix . 'jtb_bookings', $row ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter
         $new_id = $wpdb->insert_id;
 
@@ -551,6 +569,16 @@ class WPYOGFLEET_DB {
             $row,
             array( 'id' => $id )
         );
+
+        // Caller sent no billing month and none is stored (a booking saved
+        // before v3.8.0 whose start date was blank at the time): fall back to
+        // the trip start month. A stored month is never overwritten.
+        if ( empty( $row['billing_month'] ) && ! empty( $row['start_date'] ) ) {
+            $wpdb->query( $wpdb->prepare( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+                "UPDATE {$wpdb->prefix}jtb_bookings SET billing_month = %s WHERE id = %d AND (billing_month IS NULL OR billing_month = '')",
+                self::billing_month_from_start( $row['start_date'] ), $id
+            ) );
+        }
 
         // If advance_amount > 0 and no advance payment record exists yet, create one now.
         if ( $row['advance_amount'] > 0 ) {
@@ -651,6 +679,65 @@ class WPYOGFLEET_DB {
         );
     }
 
+    /**
+     * Duplicate a booking as a fresh "new" booking (v3.8.0).
+     *
+     * Copies who the trip is for and what it is — customer/company, route,
+     * trip type, vehicle & driver assignment, amount, GST setting and notes.
+     *
+     * Deliberately NOT copied:
+     *   - booking_number      a new one is generated
+     *   - start/end dates     the whole point of a clone is a repeat trip on
+     *                         another date, so these are left blank for staff
+     *                         to fill in
+     *   - billing_month       follows the new start date once it is saved
+     *   - advance & payments  money belongs to the original trip only
+     *   - expenses            same
+     *   - status              resets to "new"
+     *   - review flags, archive state
+     *
+     * Goes through insert_booking() so numbering, sanitisation and every other
+     * write rule stays identical to a hand-entered booking.
+     *
+     * @param int $id Source booking.
+     * @return int New booking id, or 0 when the source does not exist.
+     */
+    public static function clone_booking( $id ) {
+        $src = self::get_booking( absint( $id ) );
+        if ( ! $src ) {
+            return 0;
+        }
+
+        $data = array(
+            'booking_type'              => $src->booking_type,
+            'booking_ref'               => $src->booking_ref,
+            'customer_name'             => $src->customer_name,
+            'customer_mobile'           => $src->customer_mobile,
+            'customer_email'            => $src->customer_email,
+            'company_id'                => $src->company_id,
+            'booked_by_name'            => $src->booked_by_name,
+            'booked_by_mobile'          => $src->booked_by_mobile,
+            'passenger_name'            => $src->passenger_name,
+            'passenger_mobile'          => $src->passenger_mobile,
+            'pickup_location'           => $src->pickup_location,
+            'drop_location'             => $src->drop_location,
+            'trip_type'                 => $src->trip_type,
+            'vehicle_id'                => $src->vehicle_id,
+            'driver_id'                 => $src->driver_id,
+            'is_outsourced'             => ! empty( $src->is_outsourced ) ? 1 : 0,
+            'outsourced_driver_name'    => $src->outsourced_driver_name,
+            'outsourced_driver_mobile'  => $src->outsourced_driver_mobile,
+            'outsourced_vehicle_number' => $src->outsourced_vehicle_number,
+            'booking_amount'            => $src->booking_amount,
+            'gst_applicable'            => ! empty( $src->gst_applicable ) ? 1 : 0,
+            'advance_amount'            => 0,
+            'status'                    => 'new',
+            'notes'                     => $src->notes,
+        );
+
+        return (int) self::insert_booking( $data );
+    }
+
     /** Hard delete — kept for internal use only (e.g. test cleanup). */
     public static function delete_booking( $id ) {
         global $wpdb;
@@ -731,6 +818,25 @@ class WPYOGFLEET_DB {
             $row['advance_date'] = $advance_date;
         }
 
+        // billing_month (v3.8.0), same rule as advance_date: only written when
+        // the caller actually sent one. Callers that don't know the field
+        // (older app builds, status-only flows) therefore never blank a month
+        // that was set by hand — insert_booking() falls back to the trip start
+        // month and update_booking() backfills a NULL, exactly as before.
+        //
+        // billing_month_auto is the form's "staff have not overridden this"
+        // flag. While it is set, the trip start month wins over whatever the
+        // two dropdowns happen to show, so the documented default holds even
+        // when the JavaScript that keeps them in step never ran.
+        $billing_auto  = ! empty( $data['billing_month_auto'] );
+        $billing_month = self::billing_month_value( $data );
+        if ( $billing_auto ) {
+            $billing_month = self::billing_month_from_start( $start_date ) ?: $billing_month;
+        }
+        if ( $billing_month ) {
+            $row['billing_month'] = $billing_month;
+        }
+
         return $row;
     }
 
@@ -743,6 +849,61 @@ class WPYOGFLEET_DB {
             return null;
         }
         return checkdate( (int) $m[2], (int) $m[3], (int) $m[1] ) ? $value : null;
+    }
+
+    /**
+     * Billing month, normalised to 'YYYY-MM'.
+     *
+     * Accepts the three shapes callers actually send:
+     *   - 'YYYY-MM'      — the admin form and the API
+     *   - 'YYYY-MM-DD'   — a full date, of which only the month is kept
+     *   - separate year + month numbers (the two <select> inputs on the form)
+     *
+     * Returns null when nothing usable was supplied, which is the signal to
+     * leave the stored value alone (update) or fall back to the trip start
+     * month (insert).
+     */
+    public static function billing_month_value( $data ) {
+        $raw = isset( $data['billing_month'] ) ? sanitize_text_field( (string) $data['billing_month'] ) : '';
+
+        if ( '' === $raw && ! empty( $data['billing_year'] ) && ! empty( $data['billing_month_num'] ) ) {
+            $raw = sprintf( '%04d-%02d', absint( $data['billing_year'] ), absint( $data['billing_month_num'] ) );
+        }
+
+        if ( ! preg_match( '/^(\d{4})-(\d{2})/', $raw, $m ) ) {
+            return null;
+        }
+        $year  = (int) $m[1];
+        $month = (int) $m[2];
+        if ( $year < 2000 || $year > 2100 || $month < 1 || $month > 12 ) {
+            return null;
+        }
+        return sprintf( '%04d-%02d', $year, $month );
+    }
+
+    /** Trip start month as 'YYYY-MM', or null when there is no start date. */
+    public static function billing_month_from_start( $start_date ) {
+        $start_date = (string) $start_date;
+        if ( '' === $start_date || strpos( $start_date, '0000-00-00' ) === 0 ) {
+            return null;
+        }
+        return preg_match( '/^(\d{4}-\d{2})/', $start_date, $m ) ? $m[1] : null;
+    }
+
+    /**
+     * Distinct billing months present in the bookings table, newest first.
+     * Powers the Billing Month filter dropdown on the bookings list.
+     */
+    public static function get_billing_months() {
+        global $wpdb;
+        $bt = $wpdb->prefix . 'jtb_bookings';
+        $rows = $wpdb->get_col( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter
+            "SELECT DISTINCT COALESCE(NULLIF(billing_month, ''), DATE_FORMAT(start_date, '%Y-%m')) AS bm
+             FROM {$bt}
+             WHERE COALESCE(NULLIF(billing_month, ''), DATE_FORMAT(start_date, '%Y-%m')) IS NOT NULL
+             ORDER BY bm DESC"
+        );
+        return array_values( array_filter( (array) $rows ) );
     }
 
     // -------------------------------------------------------------------------
@@ -926,6 +1087,7 @@ class WPYOGFLEET_DB {
         $today     = gmdate( 'Y-m-d' );
         $month_s   = gmdate( 'Y-m-01' );
         $month_e   = gmdate( 'Y-m-t' );
+        $month_bm  = gmdate( 'Y-m' );
 
         return array(
             // Trips whose start_date is today (regardless of booking creation date)
@@ -942,9 +1104,12 @@ class WPYOGFLEET_DB {
                  LEFT JOIN (SELECT booking_id, SUM(amount) AS tp FROM {$pt} WHERE is_voided = 0 GROUP BY booking_id) p ON p.booking_id = b.id
                  WHERE b.status NOT IN ('cancelled') AND b.is_deleted = 0 AND (b.booking_amount + b.gst_amount - COALESCE(tp,0)) > 0"
             ),
-            // Trips starting this calendar month
+            // Bookings billed in this month (v3.8.0). Matches the Monthly Summary
+            // report exactly, so the two screens never disagree. COALESCE falls back
+            // to the trip start month for rows saved before the column existed, so
+            // this is identical to the old start-date count for historical data.
             'month_bookings'    => (int) $wpdb->get_var( $wpdb->prepare( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter
-                "SELECT COUNT(*) FROM {$bt} WHERE DATE(start_date) BETWEEN %s AND %s AND status != 'cancelled' AND is_deleted = 0", $month_s, $month_e ) ), // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
+                "SELECT COUNT(*) FROM {$bt} WHERE COALESCE(NULLIF(billing_month, ''), DATE_FORMAT(start_date, '%%Y-%%m')) = %s AND status != 'cancelled' AND is_deleted = 0", $month_bm ) ), // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
             'month_revenue'     => (float) $wpdb->get_var( $wpdb->prepare( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter
                 "SELECT COALESCE(SUM(p.amount),0) FROM {$pt} p INNER JOIN {$bt} b ON b.id = p.booking_id WHERE DATE(p.payment_date) BETWEEN %s AND %s AND b.is_deleted = 0", $month_s, $month_e ) ), // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
             'month_expenses'    => (float) $wpdb->get_var( $wpdb->prepare( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter
@@ -985,13 +1150,17 @@ class WPYOGFLEET_DB {
         $m_s = sprintf( '%04d-%02d-01', $year, $month );
         $m_e = gmdate( 'Y-m-t', strtotime( $m_s ) );
 
+        $bm  = sprintf( '%04d-%02d', $year, $month );
+
         return array(
-            // NOTE: bookings/booking_amount are counted by trip START DATE (not created_at) so this
-            // matches the Driver-wise, Vehicle-wise and By Customer/Booking Type reports, which all
-            // filter on start_date. Keeping these on the same date field is what makes the totals
-            // reconcile across report tabs for the same period.
-            'bookings'       => $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$bt} WHERE DATE(start_date) BETWEEN %s AND %s AND status != 'cancelled' AND is_deleted = 0", $m_s, $m_e ) ), // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-            'booking_amount' => $wpdb->get_var( $wpdb->prepare( "SELECT COALESCE(SUM(booking_amount + gst_amount),0) FROM {$bt} WHERE DATE(start_date) BETWEEN %s AND %s AND status != 'cancelled' AND is_deleted = 0", $m_s, $m_e ) ), // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+            // NOTE: bookings/booking_amount are counted by BILLING MONTH (v3.8.0) — the
+            // month the trip is invoiced in, which defaults to the trip start month and
+            // can be overridden per booking. COALESCE falls back to the trip start month
+            // for rows saved before the column existed, so historical totals are
+            // unchanged. received/expenses stay on the actual payment and expense dates,
+            // because those are cash movements and not part of what is billed.
+            'bookings'       => $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$bt} WHERE COALESCE(NULLIF(billing_month, ''), DATE_FORMAT(start_date, '%%Y-%%m')) = %s AND status != 'cancelled' AND is_deleted = 0", $bm ) ), // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+            'booking_amount' => $wpdb->get_var( $wpdb->prepare( "SELECT COALESCE(SUM(booking_amount + gst_amount),0) FROM {$bt} WHERE COALESCE(NULLIF(billing_month, ''), DATE_FORMAT(start_date, '%%Y-%%m')) = %s AND status != 'cancelled' AND is_deleted = 0", $bm ) ), // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
             'received'       => $wpdb->get_var( $wpdb->prepare( "SELECT COALESCE(SUM(amount),0) FROM {$pt} WHERE DATE(payment_date) BETWEEN %s AND %s", $m_s, $m_e ) ), // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
             'expenses'       => $wpdb->get_var( $wpdb->prepare( "SELECT COALESCE(SUM(amount),0) FROM {$et} WHERE DATE(expense_date) BETWEEN %s AND %s", $m_s, $m_e ) ), // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
         );
@@ -1207,20 +1376,20 @@ class WPYOGFLEET_DB {
     public static function get_booking_type_summary( $year, $month ) {
         global $wpdb;
         $bt  = $wpdb->prefix . 'jtb_bookings';
-        $m_s = sprintf( '%04d-%02d-01', $year, $month );
-        $m_e = gmdate( 'Y-m-t', strtotime( $m_s ) );
+        $bm  = sprintf( '%04d-%02d', $year, $month );
 
-        // Filtered on trip start_date to match get_monthly_report() and get_customer_type_report().
+        // Filtered on billing_month to match get_monthly_report() (v3.8.0), with the
+        // same COALESCE fallback to the trip start month for pre-3.8.0 rows.
         $rows = $wpdb->get_results( $wpdb->prepare( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
             "SELECT booking_type,
                     COUNT(*) AS cnt,
                     COALESCE(SUM(booking_amount + gst_amount), 0) AS total_amount
              FROM {$bt}
-             WHERE DATE(start_date) BETWEEN %s AND %s
+             WHERE COALESCE(NULLIF(billing_month, ''), DATE_FORMAT(start_date, '%%Y-%%m')) = %s
                AND status != 'cancelled'
                AND is_deleted = 0
              GROUP BY booking_type",
-            $m_s, $m_e
+            $bm
         ) );
 
         $result = array(

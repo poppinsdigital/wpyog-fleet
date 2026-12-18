@@ -19,6 +19,7 @@ class WPYOGFLEET_Frontend {
             'wpyogfleet_fe_get_bookings',
             'wpyogfleet_fe_get_booking',
             'wpyogfleet_fe_save_booking',
+            'wpyogfleet_fe_clone_booking',
             'wpyogfleet_fe_add_payment',
             'wpyogfleet_fe_void_payment',
             'wpyogfleet_fe_edit_payment',
@@ -1103,6 +1104,34 @@ class WPYOGFLEET_Frontend {
                                 <input type="time" id="bf-end-time" name="end_time" class="jtbfe-input">
                             </div>
                         </div>
+                        <?php
+                        // Billing month — the month this trip is invoiced in. Follows the
+                        // trip start month until staff change it (see jtb-frontend.js).
+                        $fe_bm_year     = (int) current_time( 'Y' );
+                        $fe_bm_year_min = 2023;
+                        $fe_bm_year_max = $fe_bm_year + 2;
+                        ?>
+                        <div class="jtbfe-frow">
+                            <div class="jtbfe-field">
+                                <label>Billing Month</label>
+                                <div style="display:flex;gap:8px">
+                                    <select id="bf-billing-month" name="billing_month_num" class="jtbfe-input">
+                                        <?php for ( $m = 1; $m <= 12; $m++ ) : ?>
+                                        <option value="<?php echo esc_attr( $m ); ?>" <?php selected( (int) current_time( 'n' ), $m ); ?>>
+                                            <?php echo esc_html( gmdate( 'F', mktime( 0, 0, 0, $m, 1 ) ) ); ?>
+                                        </option>
+                                        <?php endfor; ?>
+                                    </select>
+                                    <select id="bf-billing-year" name="billing_year" class="jtbfe-input" style="max-width:110px">
+                                        <?php for ( $y = $fe_bm_year_max; $y >= $fe_bm_year_min; $y-- ) : ?>
+                                        <option value="<?php echo esc_attr( $y ); ?>" <?php selected( $fe_bm_year, $y ); ?>><?php echo esc_html( $y ); ?></option>
+                                        <?php endfor; ?>
+                                    </select>
+                                </div>
+                                <span style="color:#94a3b8;font-size:11px">Used by the monthly reports.</span>
+                            </div>
+                            <div class="jtbfe-field"></div>
+                        </div>
                     </div>
                 </div>
 
@@ -1304,6 +1333,7 @@ class WPYOGFLEET_Frontend {
                 'trip_type'       => $b->trip_type,
                 'start_date'      => $b->start_date,
                 'end_date'        => $b->end_date,
+                'billing_month'   => $b->billing_month ?: WPYOGFLEET_DB::billing_month_from_start( $b->start_date ),
                 'vehicle_name'        => $b->vehicle_name ?? '',
                 'registration_number' => $b->registration_number ?? '',
                 'booking_ref'         => $b->booking_ref ?? '',
@@ -1751,6 +1781,28 @@ class WPYOGFLEET_Frontend {
             );
             wp_send_json_success( array( 'id' => $new_id, 'action' => 'created' ) );
         }
+    }
+
+    /**
+     * Duplicate a booking as a new draft — same rules as the admin Clone
+     * button: customer, route, vehicle, amount and notes carry over; dates,
+     * advance, payments, expenses and status do not.
+     */
+    public function handle_clone_booking() {
+        $this->fe_verify();
+        $src_id = absint( $_POST['id'] ?? 0 ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotValidated
+        $src    = $src_id ? WPYOGFLEET_DB::get_booking( $src_id ) : null;
+        if ( ! $src ) { wp_send_json_error( array( 'message' => 'Booking not found.' ) ); }
+
+        $new_id = WPYOGFLEET_DB::clone_booking( $src_id );
+        if ( ! $new_id ) { wp_send_json_error( array( 'message' => 'Could not clone this booking.' ) ); }
+
+        $new_b = WPYOGFLEET_DB::get_booking( $new_id );
+        WPYOGFLEET_DB::log_activity( 'booking_cloned', 'booking', $new_id,
+            $new_b->booking_number ?? 'Booking #' . $new_id,
+            'Cloned from ' . $src->booking_number . ' via frontend' );
+
+        wp_send_json_success( array( 'id' => $new_id, 'booking_number' => $new_b->booking_number ?? '' ) );
     }
 
     // -------------------------------------------------------------------------
