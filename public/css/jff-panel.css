@@ -372,6 +372,11 @@ input[type="date"].jff-in { padding-right: 10px; }
 .jff-preview .jff-mini { background: var(--c-surface); }
 
 .jff-scroll { max-height: 46vh; overflow: auto; }
+/* A table too wide for its card scrolls sideways inside the card; the card
+   itself clips (overflow:hidden), so without this the columns are unreachable
+   on a narrow screen. */
+.jff-xscroll { overflow-x: auto; }
+.jff-xscroll > .jff-tbl { min-width: 680px; }
 .jff-scroll thead th { position: sticky; top: 0; z-index: 1; }
 .jff-tbl tr.is-paid td { color: var(--c-text-3); }
 .jff-tbl tr.is-paid td:first-child::after { content: ' \2713'; color: var(--c-success); font-weight: 700; }

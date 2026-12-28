@@ -279,13 +279,29 @@ class JFF_DB {
 		) );
 		// Remove any rows that start exactly on this date (a re-save of the same day).
 		$wpdb->query( $wpdb->prepare( "DELETE FROM {$e} WHERE vehicle_id = %d AND effective_from = %s", $vehicle_id, $eff ) );
+
+		/*
+		 * A split saved with a BACKDATED effective date sits before one that
+		 * already exists. The UPDATE above only closes splits that start
+		 * earlier, so without this the new rows would stay open alongside the
+		 * later ones and the car would read as 200% owned from that later date
+		 * on. Bound the new split at the day before the next one starts; when
+		 * there is no later split (the ordinary case) this is NULL and nothing
+		 * about the existing behaviour changes.
+		 */
+		$next = $wpdb->get_var( $wpdb->prepare(
+			"SELECT MIN(effective_from) FROM {$e} WHERE vehicle_id = %d AND effective_from > %s",
+			$vehicle_id, $eff
+		) );
+		$new_to = $next ? gmdate( 'Y-m-d', strtotime( $next . ' -1 day' ) ) : null;
+
 		foreach ( $clean as $a ) {
 			$wpdb->insert( $e, array(
 				'vehicle_id'     => $vehicle_id,
 				'owner_id'       => $a['owner_id'],
 				'percent'        => $a['percent'],
 				'effective_from' => $eff,
-				'effective_to'   => null,
+				'effective_to'   => $new_to,
 				'created_by'     => self::uid(),
 			) );
 		}

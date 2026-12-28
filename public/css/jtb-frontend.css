@@ -172,6 +172,12 @@
 /* ---- MAIN AREA ---- */
 .jtbfe-main {
     flex: 1;
+    /* A flex item's automatic minimum size is its content's min-content width,
+       so one wide table (e.g. the owner x vehicle matrix in Vehicle Finance)
+       would stretch the whole shell and give the page a horizontal scrollbar.
+       Pinning it to 0 keeps the main column at the viewport width and lets the
+       wide table scroll inside its own card instead. */
+    min-width: 0;
     margin-left: var(--sidebar-w);
     display: flex;
     flex-direction: column;

@@ -296,7 +296,7 @@
     }
 
     var totalInv = ids.reduce(function (s, k) { return s + byOwner[k].total; }, 0);
-    var body = '<table class="jff-tbl jff-tbl--grid"><thead><tr>' +
+    var body = '<div class="jff-xscroll"><table class="jff-tbl jff-tbl--grid"><thead><tr>' +
       '<th>Owner</th><th class="num">Share</th><th class="num">Invested in this car</th>' +
       '<th class="num">Entitlement <span class="jff-hint">this month</span></th><th class="num">Unwithdrawn</th>' +
       '</tr></thead><tbody>';
@@ -314,7 +314,7 @@
     });
     body += '<tr class="is-total"><td>Total</td><td class="num"></td><td class="num">' + money(totalInv) + '</td>' +
       '<td class="num">' + money((own.distributable) || 0) + '</td><td class="num"></td></tr>';
-    body += '</tbody></table>';
+    body += '</tbody></table></div>';
     return card('Ownership &amp; investment <span class="jff-hint">who owns and who put money in</span>', body, action);
   }
 
@@ -374,11 +374,11 @@
         '<span>' + MONTHS[e.month] + '</span></div>';
     }).join('') + '</div>';
 
-    var hist = '<table class="jff-tbl jff-tbl--grid"><thead><tr><th>Month</th><th class="num">Revenue</th><th class="num">Expenses</th><th class="num">Profit</th><th class="num">Net cash</th><th class="num">Closing loan</th></tr></thead><tbody>' +
+    var hist = '<div class="jff-xscroll"><table class="jff-tbl jff-tbl--grid"><thead><tr><th>Month</th><th class="num">Revenue</th><th class="num">Expenses</th><th class="num">Profit</th><th class="num">Net cash</th><th class="num">Closing loan</th></tr></thead><tbody>' +
       mo.slice().reverse().map(function (e) {
         return '<tr><td>' + MONTHS[e.month] + ' ' + e.year + '</td><td class="num">' + money(e.revenue) + '</td><td class="num">' + money(e.expenses) +
           '</td><td class="num">' + money(e.profit) + '</td><td class="num">' + money(e.net_cash) + '</td><td class="num">' + money(e.closing_loan) + '</td></tr>';
-      }).join('') + '</tbody></table>';
+      }).join('') + '</tbody></table></div>';
 
     return '<div class="jff-stack">' + h +
       card('Revenue &amp; profit by month <span class="jff-legend"><i class="rev"></i>revenue <i class="prof"></i>profit</span>', chart) +
@@ -442,14 +442,14 @@
     if (!d.vehicles || !d.vehicles.length) {
       return h + card('By vehicle', emptyState('No equity in this scope', 'This owner holds no share in the selected vehicle/period.'));
     }
-    var body = '<table class="jff-tbl jff-tbl--grid"><thead><tr><th>Vehicle</th><th class="num">Share</th><th class="num">Invested</th><th class="num">Revenue</th><th class="num">Profit</th><th class="num">Equity</th><th class="num">Unwithdrawn</th></tr></thead><tbody>' +
+    var body = '<div class="jff-xscroll"><table class="jff-tbl jff-tbl--grid"><thead><tr><th>Vehicle</th><th class="num">Share</th><th class="num">Invested</th><th class="num">Revenue</th><th class="num">Profit</th><th class="num">Equity</th><th class="num">Unwithdrawn</th></tr></thead><tbody>' +
       d.vehicles.map(function (v) {
         return '<tr><td><b>' + esc(v.vehicle_name) + '</b><div class="jff-sub">entitlement ' + money(v.entitled) + ' · withdrawn ' + money(v.withdrawn) + ' · loan ' + money(v.outstanding_loan) + '</div></td>' +
           '<td class="num"><span class="jff-pill">' + pct(v.percent) + '%</span></td>' +
           '<td class="num"><b>' + money(v.capital) + '</b></td><td class="num">' + money(v.weighted_revenue) + '</td>' +
           '<td class="num">' + money(v.weighted_profit) + '</td><td class="num">' + money(v.equity_value) + '</td>' +
           '<td class="num"><b>' + money(v.unwithdrawn) + '</b></td></tr>';
-      }).join('') + '</tbody></table>';
+      }).join('') + '</tbody></table></div>';
     return h + card('Investment &amp; share by vehicle', body);
   }
 

@@ -79,17 +79,25 @@ class WPYOGFLEET_Frontend {
         global $post;
         if ( ! $post || strpos( $post->post_content, 'wpyog_fleet' ) === false ) return;
 
+        // Version by file modified-time so every change busts the browser cache
+        // (the plugin version string stays put between releases, which leaves
+        // stale CSS/JS cached after a fix).
+        $css  = WPYOGFLEET_PLUGIN_DIR . 'public/css/jtb-frontend.css';
+        $js   = WPYOGFLEET_PLUGIN_DIR . 'public/js/jtb-frontend.js';
+        $cssv = file_exists( $css ) ? (string) filemtime( $css ) : WPYOGFLEET_VERSION;
+        $jsv  = file_exists( $js ) ? (string) filemtime( $js ) : WPYOGFLEET_VERSION;
+
         wp_enqueue_style(
             'wpyogfleet-frontend',
             WPYOGFLEET_PLUGIN_URL . 'public/css/jtb-frontend.css',
             array(),
-            WPYOGFLEET_VERSION
+            $cssv
         );
         wp_enqueue_script(
             'wpyogfleet-frontend',
             WPYOGFLEET_PLUGIN_URL . 'public/js/jtb-frontend.js',
             array( 'jquery' ),
-            WPYOGFLEET_VERSION,
+            $jsv,
             true
         );
         wp_localize_script( 'wpyogfleet-frontend', 'WPYOGFLEETFE', array(
