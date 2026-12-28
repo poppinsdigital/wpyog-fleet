@@ -4,7 +4,7 @@ Tags: booking manager, taxi booking, cab booking, fleet management, vehicle book
 Requires at least: 5.6
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 3.8.2
+Stable tag: 3.8.3
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -185,6 +185,10 @@ Yes. All strings are internationalised using the `wpyog-fleet` text domain and a
 12. Admin Settings — company name, booking prefix, ops contact, Google review link
 
 == Changelog ==
+
+= 3.8.3 =
+* Vehicle Finance, Owners tab: an owner's profit and revenue share for a past period was worked out with the share they hold today, not the share effective in that period. Picking an earlier month could therefore weight it with a split that did not exist yet, and disagree with the entitlement shown beside it. Each month's figures now use the share effective in that month, so a period the split changed during is weighted month by month rather than by one percentage. Reserve, RD and equity value are running balances and continue to use the current share.
+* A yearly view now builds each month's statement once for both the raw and the weighted figures, instead of once for each.
 
 = 3.8.2 =
 * Vehicle Finance: the Owners tab no longer gives the whole page a horizontal scrollbar. The owner-by-vehicle matrix now scrolls sideways inside its own card instead of stretching the layout, and three other wide tables scroll rather than being clipped on narrow screens.

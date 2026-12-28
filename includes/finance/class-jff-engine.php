@@ -485,12 +485,23 @@ class JFF_Engine {
 			'weighted_profit' => 0.0, 'weighted_revenue' => 0.0, 'equity_value' => 0.0,
 		);
 		$asof = current_time( 'Y-m-d' );
+		// The reference date the selected period ends on. The share effective
+		// then is the one the period's figures belong to; before this, the
+		// dashboard always read today's split, so a past month was weighted
+		// with a split that did not exist yet.
+		if ( $year && $month ) {
+			list( , $period_end ) = JFF_DB::month_bounds( $year, $month );
+		} elseif ( $year ) {
+			$period_end = sprintf( '%04d-12-31', $year );
+		} else {
+			$period_end = $asof;
+		}
+
 		foreach ( $vehicle_ids as $vid ) {
-			$equity = JFF_DB::get_equity( $vid );
-			$percent = 0.0;
-			foreach ( $equity as $e ) {
-				if ( (int) $e->owner_id === $owner_id ) { $percent = (float) $e->percent; }
-			}
+			// One read; every share lookup below resolves against it in PHP.
+			$history     = JFF_DB::get_equity_history( $vid );
+			$percent     = self::percent_on( $history, $owner_id, $period_end );
+			$percent_now = self::percent_on( $history, $owner_id, $asof );
 			$entitled_period  = JFF_DB::closed_entitlement_total( $vid, $owner_id, $year, $month );
 			$withdrawn_period = JFF_DB::withdrawals_in_range( $vid, $owner_id, $from, $to );
 			$entitled_life    = JFF_DB::closed_entitlement_total( $vid, $owner_id );
@@ -505,14 +516,18 @@ class JFF_Engine {
 			$est_val     = $fin ? (float) $fin->estimated_value : 0.0;
 			$veh_equity  = $est_val + $reserve_bal + $rd_bal - $outstanding;
 
-			$rev_period  = self::revenue_for_period( $vid, $year, $month );
-			$prof_period = self::profit_for_period( $vid, $year, $month );
+			$pt          = self::period_totals( $vid, $owner_id, $year, $month, $history );
+			$rev_period  = $pt['revenue'];
+			$prof_period = $pt['profit'];
 
-			$reserve_sh  = round( $reserve_bal * $percent / 100, 2 );
-			$rd_sh       = round( $rd_bal * $percent / 100, 2 );
-			$wp          = round( $prof_period * $percent / 100, 2 );
-			$wrev        = round( $rev_period * $percent / 100, 2 );
-			$eqval       = round( $veh_equity * $percent / 100, 2 );
+			// Reserve, RD and equity are balances as they stand today, so they
+			// take today's share. Profit and revenue belong to the period, and
+			// are weighted month by month with the share effective in each.
+			$reserve_sh  = round( $reserve_bal * $percent_now / 100, 2 );
+			$rd_sh       = round( $rd_bal * $percent_now / 100, 2 );
+			$eqval       = round( $veh_equity * $percent_now / 100, 2 );
+			$wp          = round( $pt['w_profit'], 2 );
+			$wrev        = round( $pt['w_revenue'], 2 );
 
 			$rows[] = array(
 				'vehicle_id'       => $vid,
@@ -552,31 +567,67 @@ class JFF_Engine {
 		);
 	}
 
-	/** A vehicle's profit for the period (lifetime / year / single month). */
-	private static function profit_for_period( $vehicle_id, $year, $month ) {
-		return self::metric_for_period( $vehicle_id, $year, $month, 'profit_after_financing', 'cumulative_profit' );
-	}
-
-	/** A vehicle's revenue for the period (lifetime / year / single month). */
-	private static function revenue_for_period( $vehicle_id, $year, $month ) {
-		return self::metric_for_period( $vehicle_id, $year, $month, 'revenue', 'cumulative_revenue' );
-	}
-
-	private static function metric_for_period( $vehicle_id, $year, $month, $rp_key, $life_key ) {
-		if ( ! $year ) {
-			$life = self::lifetime( $vehicle_id );
-			return (float) $life['metrics'][ $life_key ];
+	/**
+	 * The share an owner held in a vehicle on a given date, resolved from a
+	 * pre-read equity history so a month-by-month walk costs no extra queries.
+	 */
+	private static function percent_on( $history, $owner_id, $date ) {
+		$pct = 0.0;
+		foreach ( (array) $history as $e ) {
+			if ( (int) $e->owner_id !== (int) $owner_id ) {
+				continue;
+			}
+			if ( $e->effective_from > $date ) {
+				continue;
+			}
+			if ( ! empty( $e->effective_to ) && $e->effective_to < $date ) {
+				continue;
+			}
+			$pct += (float) $e->percent;
 		}
-		if ( $month ) {
+		return $pct;
+	}
+
+	/**
+	 * A vehicle's revenue and profit for the period, raw and weighted by the
+	 * owner's share. The share effective in each month is applied to that
+	 * month, because a single percentage cannot describe a period the split
+	 * changed during. Raw and weighted come out of one walk over the months,
+	 * so a yearly view builds twelve statements, not the forty-eight that
+	 * separate raw and weighted passes would cost.
+	 */
+	private static function period_totals( $vehicle_id, $owner_id, $year, $month, $history ) {
+		$rev = 0.0; $prof = 0.0; $wrev = 0.0; $wprof = 0.0;
+
+		if ( $year && $month ) {
 			$st = self::monthly_statement( $vehicle_id, $year, $month );
-			return (float) $st['revenue_profit'][ $rp_key ];
+			list( , $end ) = JFF_DB::month_bounds( $year, $month );
+			$pct   = self::percent_on( $history, $owner_id, $end ) / 100;
+			$rev   = (float) $st['revenue_profit']['revenue'];
+			$prof  = (float) $st['revenue_profit']['profit_after_financing'];
+			$wrev  = $rev * $pct;
+			$wprof = $prof * $pct;
+		} elseif ( $year ) {
+			for ( $m = 1; $m <= 12; $m++ ) {
+				$st = self::monthly_statement( $vehicle_id, $year, $m );
+				list( , $end ) = JFF_DB::month_bounds( $year, $m );
+				$pct = self::percent_on( $history, $owner_id, $end ) / 100;
+				$r   = (float) $st['revenue_profit']['revenue'];
+				$p   = (float) $st['revenue_profit']['profit_after_financing'];
+				$rev += $r; $prof += $p; $wrev += $r * $pct; $wprof += $p * $pct;
+			}
+		} else {
+			$life = self::lifetime( $vehicle_id );
+			foreach ( (array) $life['months'] as $e ) {
+				list( , $end ) = JFF_DB::month_bounds( $e['year'], $e['month'] );
+				$pct = self::percent_on( $history, $owner_id, $end ) / 100;
+				$r   = (float) $e['revenue'];
+				$p   = (float) $e['profit'];
+				$rev += $r; $prof += $p; $wrev += $r * $pct; $wprof += $p * $pct;
+			}
 		}
-		$sum = 0.0;
-		for ( $m = 1; $m <= 12; $m++ ) {
-			$st = self::monthly_statement( $vehicle_id, $year, $m );
-			$sum += (float) $st['revenue_profit'][ $rp_key ];
-		}
-		return $sum;
+
+		return array( 'revenue' => $rev, 'profit' => $prof, 'w_revenue' => $wrev, 'w_profit' => $wprof );
 	}
 
 	private static function vehicle_name( $vehicle_id ) {
