@@ -376,6 +376,48 @@ input[type="date"].jff-in { padding-right: 10px; }
    itself clips (overflow:hidden), so without this the columns are unreachable
    on a narrow screen. */
 .jff-xscroll { overflow-x: auto; }
+
+/* Row actions in the transactions ledger. Kept faint until the row is
+   hovered so a long list still reads as figures rather than buttons; they
+   stay keyboard-reachable because :focus-within shows them too. */
+.jff-rowacts {
+  width: 1%;
+  white-space: nowrap;
+  text-align: right;
+}
+.jff-rowbtn {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 3px 9px;
+  border: 1px solid var(--c-border, #e2e8f0);
+  border-radius: 6px;
+  background: #fff;
+  color: var(--c-text-2, #475569);
+  font-size: 12px;
+  line-height: 1.5;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity .12s, background .12s, border-color .12s, color .12s;
+}
+.jff-tbl tr:hover .jff-rowbtn,
+.jff-tbl tr:focus-within .jff-rowbtn,
+.jff-rowbtn:focus-visible {
+  opacity: 1;
+}
+.jff-rowbtn:hover {
+  background: var(--c-primary-light, #eef2ff);
+  border-color: var(--c-primary, #4f46e5);
+  color: var(--c-primary, #4f46e5);
+}
+.jff-rowbtn--danger:hover {
+  background: #fef2f2;
+  border-color: var(--c-danger, #ef4444);
+  color: var(--c-danger, #ef4444);
+}
+/* Touch screens have no hover, so never hide them there. */
+@media (hover: none) {
+  .jff-rowbtn { opacity: 1; }
+}
 .jff-xscroll > .jff-tbl { min-width: 680px; }
 .jff-scroll thead th { position: sticky; top: 0; z-index: 1; }
 .jff-tbl tr.is-paid td { color: var(--c-text-3); }

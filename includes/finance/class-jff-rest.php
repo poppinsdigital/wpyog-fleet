@@ -265,6 +265,10 @@ class JFF_REST {
 		return $res instanceof WP_Error ? $res : rest_ensure_response( array( 'id' => $res ) );
 	}
 	public function void_capital( WP_REST_Request $r ) {
+		$lock = JFF_DB::entry_lock_error( 'jff_capital_contributions', 'txn_date', absint( $r['id'] ) );
+		if ( $lock ) {
+			return $lock;
+		}
 		return rest_ensure_response( array( 'voided' => JFF_DB::void_capital( absint( $r['id'] ), $r->get_param( 'reason' ) ) ) );
 	}
 
@@ -299,10 +303,18 @@ class JFF_REST {
 		return $res instanceof WP_Error ? $res : rest_ensure_response( array( 'id' => $res ) );
 	}
 	public function update_vehicle_expense( WP_REST_Request $r ) {
+		$lock = JFF_DB::entry_lock_error( 'jff_vehicle_expenses', 'expense_date', absint( $r['id'] ) );
+		if ( $lock ) {
+			return $lock;
+		}
 		JFF_DB::update_vehicle_expense( absint( $r['id'] ), $r->get_params() );
 		return rest_ensure_response( array( 'ok' => true ) );
 	}
 	public function void_vehicle_expense( WP_REST_Request $r ) {
+		$lock = JFF_DB::entry_lock_error( 'jff_vehicle_expenses', 'expense_date', absint( $r['id'] ) );
+		if ( $lock ) {
+			return $lock;
+		}
 		return rest_ensure_response( array( 'voided' => JFF_DB::void_vehicle_expense( absint( $r['id'] ), $r->get_param( 'reason' ) ) ) );
 	}
 
@@ -328,6 +340,10 @@ class JFF_REST {
 		return $res instanceof WP_Error ? $res : rest_ensure_response( array( 'id' => $res ) );
 	}
 	public function void_loan_txn( WP_REST_Request $r ) {
+		$lock = JFF_DB::entry_lock_error( 'jff_loan_transactions', 'txn_date', absint( $r['id'] ) );
+		if ( $lock ) {
+			return $lock;
+		}
 		return rest_ensure_response( array( 'voided' => JFF_DB::void_loan_transaction( absint( $r['id'] ), $r->get_param( 'reason' ) ) ) );
 	}
 
@@ -350,6 +366,10 @@ class JFF_REST {
 		return $res instanceof WP_Error ? $res : rest_ensure_response( array( 'id' => $res ) );
 	}
 	public function void_reserve_movement( WP_REST_Request $r ) {
+		$lock = JFF_DB::entry_lock_error( 'jff_reserve_movements', 'txn_date', absint( $r['id'] ) );
+		if ( $lock ) {
+			return $lock;
+		}
 		return rest_ensure_response( array( 'voided' => JFF_DB::void_reserve_movement( absint( $r['id'] ), $r->get_param( 'reason' ) ) ) );
 	}
 
@@ -380,6 +400,10 @@ class JFF_REST {
 		return $res instanceof WP_Error ? $res : rest_ensure_response( array( 'id' => $res ) );
 	}
 	public function void_rd_txn( WP_REST_Request $r ) {
+		$lock = JFF_DB::entry_lock_error( 'jff_rd_transactions', 'txn_date', absint( $r['id'] ) );
+		if ( $lock ) {
+			return $lock;
+		}
 		return rest_ensure_response( array( 'voided' => JFF_DB::void_rd_transaction( absint( $r['id'] ), $r->get_param( 'reason' ) ) ) );
 	}
 	public function allocate_rd_interest( WP_REST_Request $r ) {
@@ -401,6 +425,10 @@ class JFF_REST {
 		return $res instanceof WP_Error ? $res : rest_ensure_response( array( 'id' => $res ) );
 	}
 	public function void_withdrawal( WP_REST_Request $r ) {
+		$lock = JFF_DB::entry_lock_error( 'jff_owner_withdrawals', 'txn_date', absint( $r['id'] ) );
+		if ( $lock ) {
+			return $lock;
+		}
 		return rest_ensure_response( array( 'voided' => JFF_DB::void_withdrawal( absint( $r['id'] ), $r->get_param( 'reason' ) ) ) );
 	}
 

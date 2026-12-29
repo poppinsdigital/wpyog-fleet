@@ -1214,6 +1214,52 @@ class JFF_DB {
 		) );
 	}
 
+	/**
+	 * Guard for editing or voiding a single ledger row.
+	 *
+	 * Closing a month freezes each owner's entitlement as a JSON snapshot, so
+	 * a figure changed afterwards would not move that snapshot: the statement
+	 * and the money actually owed would quietly disagree. Reopening the month
+	 * is the supported way to correct a finalised period, so point there
+	 * rather than silently letting the edit through.
+	 *
+	 * @param string $slug     Table slug, without the wpdb prefix.
+	 * @param string $date_col The row's date column.
+	 * @param int    $id       Row id.
+	 * @return WP_Error|false  WP_Error when the row is missing or its month is
+	 *                         closed; false when the edit may proceed.
+	 */
+	public static function entry_lock_error( $slug, $date_col, $id ) {
+		global $wpdb;
+		$row = $wpdb->get_row( $wpdb->prepare(
+			"SELECT vehicle_id, {$date_col} AS d FROM {$wpdb->prefix}{$slug} WHERE id = %d",
+			absint( $id )
+		) );
+		if ( ! $row ) {
+			return new WP_Error( 'jff_not_found', __( 'That entry no longer exists.', 'wpyog-fleet' ), array( 'status' => 404 ) );
+		}
+		if ( empty( $row->vehicle_id ) || empty( $row->d ) ) {
+			return false; // Nothing to tie it to a period; leave it editable.
+		}
+		$ts = strtotime( $row->d );
+		if ( ! $ts ) {
+			return false;
+		}
+		$closing = self::get_closing( $row->vehicle_id, (int) gmdate( 'Y', $ts ), (int) gmdate( 'n', $ts ) );
+		if ( $closing ) {
+			return new WP_Error(
+				'jff_month_closed',
+				sprintf(
+					/* translators: %s: month and year, e.g. "November 2026". */
+					__( '%s is closed. Reopen the month before changing this entry.', 'wpyog-fleet' ),
+					gmdate( 'F Y', $ts )
+				),
+				array( 'status' => 409 )
+			);
+		}
+		return false;
+	}
+
 	public static function get_closings( $vehicle_id ) {
 		global $wpdb;
 		return $wpdb->get_results( $wpdb->prepare(

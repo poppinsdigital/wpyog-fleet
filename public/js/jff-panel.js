@@ -171,6 +171,7 @@
     else html += overview();
     root.innerHTML = html;
     wire();
+    bindTxnActions();
     if (state.view === 'lifetime') loadLifetime();
     if (state.view === 'owners') loadOwnerDash();
   }
@@ -318,26 +319,94 @@
     return card('Ownership &amp; investment <span class="jff-hint">who owns and who put money in</span>', body, action);
   }
 
+  /*
+   * Every ledger row carries `t` (its kind) and `id` so the row's own buttons
+   * know which endpoint to call. VOIDABLE maps a kind to that endpoint and to
+   * the capability that may use it, which keeps the markup and the handler
+   * reading from one table instead of two parallel switch statements.
+   *
+   * Only vehicle expenses have an update route, so only they get Edit. The
+   * other kinds are corrected the way a ledger normally is: void the wrong
+   * row, then add the right one, which leaves the mistake on the record.
+   */
+  var VOIDABLE = {
+    expense:    { path: '/finance/vehicle-expenses/',  cap: 'entry',    label: 'expense' },
+    emi:        { path: '/finance/loan-transactions/', cap: 'entry',    label: 'EMI / loan payment' },
+    reserve:    { path: '/finance/reserve-movements/', cap: 'entry',    label: 'reserve movement' },
+    rd:         { path: '/finance/rd-transactions/',   cap: 'entry',    label: 'RD transaction' },
+    withdrawal: { path: '/finance/withdrawals/',       cap: 'withdraw', label: 'owner payout' },
+    capital:    { path: '/finance/capital/',           cap: 'admin',    label: 'owner investment' }
+  };
+  function mayVoid(kind) {
+    var v = VOIDABLE[kind];
+    return !!v && (CFG.caps.admin || CFG.caps[v.cap]);
+  }
+
   function transactionsCard() {
     var tx = [];
-    state.loanTxns.forEach(function (t) { tx.push({ d: t.txn_date, k: 'EMI / loan', s: 'interest ' + money(t.interest_portion) + ' · principal ' + money(t.principal_portion), a: Number(t.emi_amount) + Number(t.extra_principal) + Number(t.charges), c: 'amber' }); });
-    state.expenses.forEach(function (e) { tx.push({ d: e.expense_date, k: e.category, s: 'expense' + (e.paid_to ? ' · ' + e.paid_to : '') + (e.source_of_funds && e.source_of_funds !== 'cash' ? ' · from ' + e.source_of_funds : ''), a: Number(e.amount), c: 'red' }); });
-    state.reserveMoves.forEach(function (m) { tx.push({ d: m.txn_date, k: 'Reserve ' + m.type, s: 'cash reserve', a: Number(m.amount), c: 'blue' }); });
-    state.rdTxns.forEach(function (m) { tx.push({ d: m.txn_date, k: 'RD ' + m.type, s: 'investment', a: Number(m.amount), c: 'indigo' }); });
-    state.withdrawals.forEach(function (w) { tx.push({ d: w.txn_date, k: 'Withdrawal · ' + (w.owner_name || ''), s: 'owner payout', a: Number(w.amount), c: 'green' }); });
-    state.capital.filter(function (c) { return inMonth(c.txn_date); }).forEach(function (c) { tx.push({ d: c.txn_date, k: 'Investment · ' + (c.owner_name || ''), s: 'owner capital in', a: Number(c.amount), c: 'violet' }); });
+    state.loanTxns.forEach(function (t) { tx.push({ t: 'emi', id: t.id, d: t.txn_date, k: 'EMI / loan', s: 'interest ' + money(t.interest_portion) + ' · principal ' + money(t.principal_portion), a: Number(t.emi_amount) + Number(t.extra_principal) + Number(t.charges), c: 'amber' }); });
+    state.expenses.forEach(function (e) { tx.push({ t: 'expense', id: e.id, row: e, d: e.expense_date, k: e.category, s: 'expense' + (e.paid_to ? ' · ' + e.paid_to : '') + (e.source_of_funds && e.source_of_funds !== 'cash' ? ' · from ' + e.source_of_funds : ''), a: Number(e.amount), c: 'red' }); });
+    state.reserveMoves.forEach(function (m) { tx.push({ t: 'reserve', id: m.id, d: m.txn_date, k: 'Reserve ' + m.type, s: 'cash reserve', a: Number(m.amount), c: 'blue' }); });
+    state.rdTxns.forEach(function (m) { tx.push({ t: 'rd', id: m.id, d: m.txn_date, k: 'RD ' + m.type, s: 'investment', a: Number(m.amount), c: 'indigo' }); });
+    state.withdrawals.forEach(function (w) { tx.push({ t: 'withdrawal', id: w.id, d: w.txn_date, k: 'Withdrawal · ' + (w.owner_name || ''), s: 'owner payout', a: Number(w.amount), c: 'green' }); });
+    state.capital.filter(function (c) { return inMonth(c.txn_date); }).forEach(function (c) { tx.push({ t: 'capital', id: c.id, d: c.txn_date, k: 'Investment · ' + (c.owner_name || ''), s: 'owner capital in', a: Number(c.amount), c: 'violet' }); });
     tx.sort(function (a, b) { return (b.d || '').localeCompare(a.d || ''); });
 
+    var title = 'Transactions <span class="jff-hint">' + MONTHS[state.month] + ' ' + state.year + '</span>';
     if (!tx.length) {
-      return card('Transactions <span class="jff-hint">' + MONTHS[state.month] + ' ' + state.year + '</span>',
-        emptyState('Nothing recorded this month', 'Use “Add transaction” to record an expense, EMI, reserve move, RD or payout.'));
+      return card(title, emptyState('Nothing recorded this month', 'Use “Add transaction” to record an expense, EMI, reserve move, RD or payout.'));
     }
-    var body = '<table class="jff-tbl jff-tbl--grid"><tbody>' + tx.map(function (r) {
+
+    // A closed month's entitlements are a frozen snapshot, so changing a
+    // figure underneath it would put the statement and the money owed out of
+    // step. The server refuses it too; this only keeps the buttons honest.
+    var closed = !!(state.statement && state.statement.closed);
+    var note = closed
+      ? '<p class="jff-note">' + MONTHS[state.month] + ' ' + state.year + ' is closed, so these entries are locked. Reopen the month from <b>Manage</b> to correct one.</p>'
+      : '';
+
+    var body = note + '<table class="jff-tbl jff-tbl--grid"><tbody>' + tx.map(function (r) {
+      var acts = '';
+      if (!closed && r.id) {
+        if ('expense' === r.t && (CFG.caps.admin || CFG.caps.entry)) {
+          acts += '<button type="button" class="jff-rowbtn" data-edit="' + r.id + '">Edit</button>';
+        }
+        if (mayVoid(r.t)) {
+          acts += '<button type="button" class="jff-rowbtn jff-rowbtn--danger" data-void="' + r.id + '" data-kind="' + r.t + '">Void</button>';
+        }
+      }
       return '<tr><td class="jff-date">' + fmtDate(r.d) + '</td>' +
         '<td><span class="jff-dot jff-dot--' + r.c + '"></span><b>' + esc(r.k) + '</b><div class="jff-sub">' + esc(r.s) + '</div></td>' +
-        '<td class="num">' + money(r.a) + '</td></tr>';
+        '<td class="num">' + money(r.a) + '</td>' +
+        '<td class="jff-rowacts">' + acts + '</td></tr>';
     }).join('') + '</tbody></table>';
-    return card('Transactions <span class="jff-hint">' + MONTHS[state.month] + ' ' + state.year + '</span>', body);
+    return card(title, body);
+  }
+
+  /** Wired after every render, since the table is rebuilt each time. */
+  function bindTxnActions() {
+    var root = el('jff-root'); if (!root) return;
+    root.querySelectorAll('[data-void]').forEach(function (b) {
+      b.onclick = function () { voidEntry(b.getAttribute('data-kind'), b.getAttribute('data-void')); };
+    });
+    root.querySelectorAll('[data-edit]').forEach(function (b) {
+      b.onclick = function () {
+        var id = b.getAttribute('data-edit');
+        var row = state.expenses.filter(function (e) { return String(e.id) === String(id); })[0];
+        if (row) { formExpense(row); }
+      };
+    });
+  }
+
+  function voidEntry(kind, id) {
+    var cfg = VOIDABLE[kind];
+    if (!cfg || !mayVoid(kind)) { return; }
+    modal('Void this ' + esc(cfg.label) + '?',
+      '<p class="jff-note">The entry stays on the record, struck off and excluded from every total. ' +
+      'It cannot be un-voided, so add a corrected entry afterwards if you need one.</p>' +
+      fld('Reason', 'reason', 'text', '', 'optional, kept in the audit log'),
+      function (d) { return post(cfg.path + id + '/void', { reason: d.reason || '' }).then(ok('Entry voided')); },
+      'Void entry');
   }
 
   // ================================================================= lifetime
@@ -628,13 +697,27 @@
   }
 
   // ===================================================================== forms
-  function formExpense() {
+  /**
+   * One form for both jobs. Passing the existing row switches it to an edit:
+   * the fields start filled and it PATCHes that row instead of adding a new
+   * one. The vehicle is never sent on an edit, because the server drops it.
+   */
+  function formExpense(row) {
     var cats = state.meta.categories.map(function (c) { return [c.name, c.name]; });
-    modal('Vehicle expense — ' + esc(vehicleName(state.vehicle)),
-      sel('Category', 'category', cats, '') + fld('Amount', 'amount', 'number') + fld('Date', 'expense_date', 'date', today()) +
-      sel('Paid from', 'source_of_funds', [['cash', 'Vehicle cash'], ['reserve', 'Cash reserve'], ['owner', 'Owner pocket'], ['other', 'Other']], 'cash') +
-      fld('Paid to', 'paid_to', 'text', '', 'optional'),
-      function (d) { d.vehicle_id = state.vehicle; return post('/finance/vehicle-expenses', d).then(ok('Expense added')); }, 'Add expense');
+    var e = row || {};
+    modal((row ? 'Edit expense — ' : 'Vehicle expense — ') + esc(vehicleName(state.vehicle)),
+      sel('Category', 'category', cats, e.category || '') +
+      fld('Amount', 'amount', 'number', e.amount == null ? '' : e.amount) +
+      fld('Date', 'expense_date', 'date', e.expense_date || today()) +
+      sel('Paid from', 'source_of_funds', [['cash', 'Vehicle cash'], ['reserve', 'Cash reserve'], ['owner', 'Owner pocket'], ['other', 'Other']], e.source_of_funds || 'cash') +
+      fld('Paid to', 'paid_to', 'text', e.paid_to || '', 'optional'),
+      function (d) {
+        if (row) {
+          return api('/finance/vehicle-expenses/' + row.id, { method: 'PATCH', body: JSON.stringify(d) }).then(ok('Expense updated'));
+        }
+        d.vehicle_id = state.vehicle;
+        return post('/finance/vehicle-expenses', d).then(ok('Expense added'));
+      }, row ? 'Save changes' : 'Add expense');
   }
   function formEmi() {
     var loans = (state.funding && state.funding.loans) || [];
