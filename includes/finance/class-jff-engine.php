@@ -630,11 +630,21 @@ class JFF_Engine {
 		return array( 'revenue' => $rev, 'profit' => $prof, 'w_revenue' => $wrev, 'w_profit' => $wprof );
 	}
 
+	/**
+	 * Name plus registration number, in the same " name · number " form the
+	 * vehicle picker and the investment matrix use. A fleet with several cars
+	 * of the same model reads as a list of identical "Dzire" rows without it.
+	 */
 	private static function vehicle_name( $vehicle_id ) {
 		global $wpdb;
-		return (string) $wpdb->get_var( $wpdb->prepare(
-			"SELECT vehicle_name FROM {$wpdb->prefix}jtb_vehicles WHERE id = %d", absint( $vehicle_id )
+		$v = $wpdb->get_row( $wpdb->prepare(
+			"SELECT vehicle_name, registration_number FROM {$wpdb->prefix}jtb_vehicles WHERE id = %d",
+			absint( $vehicle_id )
 		) );
+		if ( ! $v ) {
+			return '';
+		}
+		return (string) $v->vehicle_name . ( $v->registration_number ? ' · ' . $v->registration_number : '' );
 	}
 
 	// ======================================================================
