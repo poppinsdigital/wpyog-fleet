@@ -621,7 +621,13 @@
         var html = '<div class="jtbfe-pagination">';
         if (page > 1) html += '<button class="jtbfe-btn jtbfe-btn-sm jtbfe-btn-ghost jtbfe-page-btn" data-page="' + (page - 1) + '">← Prev</button>';
         for (var i = 1; i <= pages; i++) {
-            html += '<button class="jtbfe-btn jtbfe-btn-sm jtbfe-page-btn ' + (i === page ? 'jtbfe-btn-primary' : 'jtbfe-btn-ghost') + '" data-page="' + i + '">' + i + '</button>';
+            // is-active carries the highlight. jtbfe-btn-primary alone loses to
+            // .jtbfe-page-btn's white background, which is declared later in the
+            // stylesheet at the same specificity, so the current page read as an
+            // ordinary button. aria-current tells screen readers the same thing.
+            var cur = i === page;
+            html += '<button class="jtbfe-btn jtbfe-btn-sm jtbfe-page-btn ' + (cur ? 'jtbfe-btn-primary is-active' : 'jtbfe-btn-ghost') + '"'
+                  + (cur ? ' aria-current="page"' : '') + ' data-page="' + i + '">' + i + '</button>';
         }
         if (page < pages) html += '<button class="jtbfe-btn jtbfe-btn-sm jtbfe-btn-ghost jtbfe-page-btn" data-page="' + (page + 1) + '">Next →</button>';
         html += '<span class="jtbfe-pagination__info">' + total + ' total</span>';
