@@ -4,7 +4,7 @@ Tags: booking manager, taxi booking, cab booking, fleet management, vehicle book
 Requires at least: 5.6
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 3.8.7
+Stable tag: 3.8.8
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -185,6 +185,9 @@ Yes. All strings are internationalised using the `wpyog-fleet` text domain and a
 12. Admin Settings — company name, booking prefix, ops contact, Google review link
 
 == Changelog ==
+
+= 3.8.8 =
+* Cleared Plugin Check warnings (input sanitisation and database notices). No functional changes.
 
 = 3.8.7 =
 * Updated "Tested up to" to WordPress 7.2. No functional changes.

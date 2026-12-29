@@ -637,7 +637,7 @@ class JFF_Engine {
 	 */
 	private static function vehicle_name( $vehicle_id ) {
 		global $wpdb;
-		$v = $wpdb->get_row( $wpdb->prepare(
+		$v = $wpdb->get_row( $wpdb->prepare( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 			"SELECT vehicle_name, registration_number FROM {$wpdb->prefix}jtb_vehicles WHERE id = %d",
 			absint( $vehicle_id )
 		) );

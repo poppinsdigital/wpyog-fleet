@@ -14,6 +14,11 @@ if ( ! in_array( $sort, $valid_sorts, true ) ) $sort = 'date_desc';
 list( $sort_by, $sort_dir ) = explode( '_', $sort );
 
 // Filters
+// Scalar check first: ?billing_month[]=x must not reach the string functions.
+$billing_month = isset( $_GET['billing_month'] ) && is_string( $_GET['billing_month'] )
+    ? sanitize_text_field( wp_unslash( $_GET['billing_month'] ) )
+    : '';
+
 $filters = array(
     'status'          => sanitize_text_field( wp_unslash( $_GET['status'] ?? '' ) ),
     'vehicle_id'      => absint( $_GET['vehicle_id'] ?? 0 ),
@@ -21,11 +26,7 @@ $filters = array(
     'customer_mobile' => sanitize_text_field( wp_unslash( $_GET['mobile'] ?? '' ) ),
     'date_from'       => sanitize_text_field( wp_unslash( $_GET['date_from'] ?? '' ) ),
     'date_to'         => sanitize_text_field( wp_unslash( $_GET['date_to'] ?? '' ) ),
-    // Scalar check first: ?billing_month[]=x would otherwise raise an
-    // "Array to string conversion" notice before the pattern test runs.
-    'billing_month'   => ( isset( $_GET['billing_month'] ) && is_scalar( $_GET['billing_month'] )
-                           && preg_match( '/^\d{4}-\d{2}$/', (string) $_GET['billing_month'] ) )
-                           ? sanitize_text_field( wp_unslash( $_GET['billing_month'] ) ) : '',
+    'billing_month'   => preg_match( '/^\d{4}-\d{2}$/', $billing_month ) ? $billing_month : '',
     'search'          => sanitize_text_field( wp_unslash( $_GET['s'] ?? '' ) ),
     'pending_only'    => isset( $_GET['pending'] ) ? 1 : 0,
     'orderby'         => $sort_by,

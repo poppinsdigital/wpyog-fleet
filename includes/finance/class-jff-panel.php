@@ -63,12 +63,12 @@ class JFF_Panel {
 			return get_permalink( $cached );
 		}
 		global $wpdb;
-		$id = (int) $wpdb->get_var(
+		$id = (int) $wpdb->get_var( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 			"SELECT ID FROM {$wpdb->posts}
 			 WHERE post_status = 'publish' AND post_type IN ('page','post')
 			   AND post_content LIKE '%[wpyog_fleet%'
 			 ORDER BY ID ASC LIMIT 1"
-		); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		);
 		if ( ! $id ) {
 			return '';
 		}
